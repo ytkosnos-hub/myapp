@@ -9,7 +9,6 @@ val BELLS = listOf("8:20-9:00", "9:15-9:55", "10:15-10:55", "11:05-11:45",
 
 data class Lesson(val n: Int, val subject: String, val room: String)
 
-// класс|день|урок@каб;урок@каб;...  (править можно прямо здесь)
 private val RAW = """
 9В|Пн|В/Д Разговоры о важном@;Геометрия@;Алгебра@223;География@323;Физика@331;Биология@334;Иностранный язык@320;В/Д Культура речи@323
 9В|Вт|Иностранный язык@320;История@225;Русский язык@220;Литература@220;Физическая культура@БЗ;Информатика@227/230;Алгебра@223;В/Д Обществознание@
@@ -56,12 +55,44 @@ fun status(day: Int, n: Int): Int {
     return when { m >= endMin(n) -> -1; m >= startMin(n) -> 0; else -> 1 }
 }
 
-// какой день показывать в виджете: сегодня, а после последнего урока и в выходные следующий учебный
+// какой день показывать в виджете: сегодня, а после последнего урока следующий учебный
 fun widgetDay(): Int {
     val t = todayIdx()
     if (t >= 5) return 0
     val last = lessonsOf("9В", t).lastOrNull()?.n ?: 0
     return if (last == 0 || nowMin() >= endMin(last)) (if (t == 4) 0 else t + 1) else t
+}
+
+// 0 = расписание, 1 = заметки (выходные и время после уроков)
+fun autoPage(): Int {
+    val t = todayIdx()
+    if (t >= 5) return 1
+    val last = lessonsOf("9В", t).lastOrNull()?.n ?: return 1
+    return if (nowMin() >= endMin(last)) 1 else 0
+}
+
+fun phaseKey(): String {
+    val c = Calendar.getInstance()
+    return "${c.get(Calendar.YEAR)}-${c.get(Calendar.DAY_OF_YEAR)}-${autoPage()}"
+}
+
+// время следующего обновления виджета: ближайший звонок или полночь
+fun nextBoundaryMillis(): Long {
+    val c = Calendar.getInstance()
+    val now = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+    val marks = BELLS.flatMap { listOf(mins(it.substringBefore("-")), mins(it.substringAfter("-"))) }
+    val next = if (todayIdx() >= 5) null else marks.filter { it > now }.minOrNull()
+    c.set(Calendar.SECOND, 5)
+    c.set(Calendar.MILLISECOND, 0)
+    if (next != null) {
+        c.set(Calendar.HOUR_OF_DAY, next / 60)
+        c.set(Calendar.MINUTE, next % 60)
+    } else {
+        c.add(Calendar.DAY_OF_YEAR, 1)
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 1)
+    }
+    return c.timeInMillis
 }
 
 fun short(s: String): String = when (s) {
@@ -71,5 +102,8 @@ fun short(s: String): String = when (s) {
     "Обществознание" -> "Общество"
     "Информатика" -> "Информ."
     "Литература" -> "Литер."
+    "В/Д Россия - мои горизонты" -> "В/Д Горизонты"
+    "В/Д Разговоры о важном" -> "В/Д Разговоры"
+    "В/Д Практическая география" -> "В/Д Практ. геогр."
     else -> s
 }

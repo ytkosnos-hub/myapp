@@ -48,7 +48,6 @@ private val WG_ACCENT = ColorProvider(Color(0xFFB39DFF))
 
 // 0 = расписание, 1 = заметки
 private fun effectivePage(p: Preferences): Int {
-    if (todayIdx() >= 5) return 1
     val ov = p[OV]
     return if (ov != null && p[PH] == phaseKey()) ov else autoPage()
 }
@@ -71,11 +70,9 @@ fun scheduleWidgetUpdate(context: Context) {
 class FlipAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         updateAppWidgetState(context, glanceId) { p ->
-            if (todayIdx() < 5) {
-                val cur = effectivePage(p)
-                p[OV] = 1 - cur
-                p[PH] = phaseKey()
-            }
+            val cur = effectivePage(p)
+            p[OV] = 1 - cur
+            p[PH] = phaseKey()
         }
         MyWidget().update(context, glanceId)
     }
@@ -90,7 +87,6 @@ class MyWidget : GlanceAppWidget() {
         val isToday = d == todayIdx()
         provideContent {
             val page = effectivePage(currentState<Preferences>())
-            val weekday = todayIdx() < 5
             val link = if (page == 0) "myapp://schedule" else "myapp://notes"
             val open = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.packageName)
             val title = if (page == 0)
@@ -106,13 +102,11 @@ class MyWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(color = WG_ACCENT, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     )
-                    if (weekday) {
-                        Text(
-                            if (page == 0) "Заметки ›" else "‹ Расписание",
-                            modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<FlipAction>()),
-                            style = TextStyle(color = WG_WHITE, fontSize = 13.sp)
-                        )
-                    }
+                    Text(
+                        if (page == 0) "Заметки ›" else "‹ Расписание",
+                        modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<FlipAction>()),
+                        style = TextStyle(color = WG_WHITE, fontSize = 13.sp)
+                    )
                 }
                 Spacer(GlanceModifier.height(4.dp))
                 if (page == 0) {

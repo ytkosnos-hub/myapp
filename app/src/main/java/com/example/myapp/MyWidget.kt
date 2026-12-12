@@ -22,11 +22,13 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -42,9 +44,15 @@ import androidx.glance.unit.ColorProvider
 
 private val OV = intPreferencesKey("ov")
 private val PH = stringPreferencesKey("ph")
-private val WG_WHITE = ColorProvider(Color.White)
-private val WG_GRAY = ColorProvider(Color(0xFF7A7A80))
-private val WG_ACCENT = ColorProvider(Color(0xFFB39DFF))
+
+private val WG_BG = Color(0xFF1B2330)
+private val WG_PILL = Color(0xFF2B3B55)
+private val WG_NOW_BG = Color(0xFF2A5384)
+private val WG_PURE = ColorProvider(Color.White)
+private val WG_WHITE = ColorProvider(Color(0xFFEAF2FF))
+private val WG_TIME = ColorProvider(Color(0xFF9FB3CC))
+private val WG_GRAY = ColorProvider(Color(0xFF66758A))
+private val WG_ACCENT = ColorProvider(Color(0xFF8CC8FF))
 
 // 0 = расписание, 1 = заметки
 private fun effectivePage(p: Preferences): Int {
@@ -89,52 +97,79 @@ class MyWidget : GlanceAppWidget() {
             val page = effectivePage(currentState<Preferences>())
             val link = if (page == 0) "myapp://schedule" else "myapp://notes"
             val open = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.packageName)
-            val title = if (page == 0)
-                "${DAYS[d]} · 9В" + (if (isToday) " · сегодня" else " · далее")
-            else "Заметки"
+            val title = if (page == 0) "${DAYS[d]} · 9В" else "Заметки"
             Column(
-                GlanceModifier.fillMaxSize().background(Color(0xFF1C1C1E)).padding(10.dp)
+                GlanceModifier.fillMaxSize().background(WG_BG).cornerRadius(26.dp).padding(10.dp)
                     .clickable(actionStartActivity(open))
             ) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         title,
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = TextStyle(color = WG_ACCENT, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        style = TextStyle(color = WG_ACCENT, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     )
-                    Text(
-                        if (page == 0) "Заметки ›" else "‹ Расписание",
-                        modifier = GlanceModifier.padding(4.dp).clickable(actionRunCallback<FlipAction>()),
-                        style = TextStyle(color = WG_WHITE, fontSize = 13.sp)
-                    )
+                    if (page == 0) {
+                        Text(
+                            if (isToday) "  сегодня" else "  далее",
+                            style = TextStyle(color = WG_TIME, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                        )
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    Box(
+                        modifier = GlanceModifier
+                            .background(WG_PILL)
+                            .cornerRadius(16.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clickable(actionRunCallback<FlipAction>()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (page == 0) "Заметки ›" else "‹ Расписание",
+                            style = TextStyle(color = WG_PURE, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        )
+                    }
                 }
-                Spacer(GlanceModifier.height(4.dp))
+                Spacer(GlanceModifier.height(5.dp))
                 if (page == 0) {
                     lessons.forEach { l ->
                         val st = if (isToday) status(d, l.n) else 1
-                        val color = when { st < 0 -> WG_GRAY; st == 0 -> WG_ACCENT; else -> WG_WHITE }
-                        val fw = if (st == 0) FontWeight.Bold else FontWeight.Normal
-                        val style = TextStyle(color = color, fontSize = 12.sp, fontWeight = fw)
-                        Row(GlanceModifier.fillMaxWidth()) {
-                            Text("${l.n}", modifier = GlanceModifier.width(14.dp), style = style)
+                        val mainC = when { st < 0 -> WG_GRAY; st == 0 -> WG_PURE; else -> WG_WHITE }
+                        val timeC = when { st < 0 -> WG_GRAY; st == 0 -> WG_PURE; else -> WG_TIME }
+                        val fw = if (st == 0) FontWeight.Bold else FontWeight.Medium
+                        val rowMod = if (st == 0)
+                            GlanceModifier.fillMaxWidth().background(WG_NOW_BG).cornerRadius(9.dp)
+                                .padding(horizontal = 6.dp)
+                        else
+                            GlanceModifier.fillMaxWidth().padding(horizontal = 6.dp)
+                        val mainStyle = TextStyle(color = mainC, fontSize = 13.sp, fontWeight = fw)
+                        val timeStyle = TextStyle(color = timeC, fontSize = 13.sp, fontWeight = fw)
+                        Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${l.n}", modifier = GlanceModifier.width(16.dp), style = timeStyle)
                             Text(
                                 BELLS[l.n - 1].replace("-", "–"),
-                                modifier = GlanceModifier.width(62.dp), maxLines = 1, style = style
+                                modifier = GlanceModifier.width(84.dp), maxLines = 1, style = timeStyle
                             )
-                            Text(short(l.subject), modifier = GlanceModifier.defaultWeight(), maxLines = 1, style = style)
-                            Text(l.room, maxLines = 1, style = style)
+                            Text(short(l.subject), modifier = GlanceModifier.defaultWeight(), maxLines = 1, style = mainStyle)
+                            Text(l.room, maxLines = 1, style = mainStyle)
                         }
                     }
                 } else {
                     if (notes.isEmpty()) {
-                        Text("Пока пусто", style = TextStyle(color = WG_GRAY, fontSize = 14.sp))
+                        Text(
+                            "Пока пусто",
+                            style = TextStyle(color = WG_GRAY, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        )
                     }
                     notes.take(4).forEach { n ->
-                        Text(
-                            "• $n", maxLines = 3,
-                            modifier = GlanceModifier.padding(bottom = 4.dp),
-                            style = TextStyle(color = WG_WHITE, fontSize = 14.sp)
-                        )
+                        Row(GlanceModifier.fillMaxWidth().padding(bottom = 5.dp, start = 4.dp)) {
+                            Text(
+                                "•", modifier = GlanceModifier.width(14.dp),
+                                style = TextStyle(color = WG_ACCENT, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                n, modifier = GlanceModifier.defaultWeight(), maxLines = 2,
+                                style = TextStyle(color = WG_WHITE, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            )
+                        }
                     }
                 }
             }

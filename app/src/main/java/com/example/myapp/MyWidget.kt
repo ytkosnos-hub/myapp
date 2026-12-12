@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
+import android.widget.RemoteViews
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,6 +19,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
@@ -41,6 +44,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import java.util.Calendar
 
 private val OV = intPreferencesKey("ov")
 private val PH = stringPreferencesKey("ph")
@@ -58,6 +62,22 @@ private val WG_ACCENT = ColorProvider(Color(0xFF8CC8FF))
 private fun effectivePage(p: Preferences): Int {
     val ov = p[OV]
     return if (ov != null && p[PH] == phaseKey()) ov else autoPage()
+}
+
+// (подпись, миллисекунд до события) или null, если отсчёт не нужен
+private fun countdown(): Pair<String, Long>? {
+    val t = todayIdx()
+    if (t >= 5) return null
+    val c = Calendar.getInstance()
+    val nowMs = ((c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)) * 60L +
+        c.get(Calendar.SECOND)) * 1000L + c.get(Calendar.MILLISECOND)
+    for (l in lessonsOf("9В", t)) {
+        val s = startMin(l.n) * 60_000L
+        val e = endMin(l.n) * 60_000L
+        if (nowMs < s) return if (s - nowMs <= 3_600_000L) "до урока" to (s - nowMs) else null
+        if (nowMs < e) return "до конца" to (e - nowMs)
+    }
+    return null
 }
 
 fun scheduleWidgetUpdate(context: Context) {
@@ -93,6 +113,14 @@ class MyWidget : GlanceAppWidget() {
         val d = widgetDay()
         val lessons = lessonsOf("9В", d)
         val isToday = d == todayIdx()
+        val cdViews: RemoteViews? = if (isToday) {
+            countdown()?.let { (label, ms) ->
+                RemoteViews(context.packageName, R.layout.countdown).apply {
+                    setChronometerCountDown(R.id.cd, true)
+                    setChronometer(R.id.cd, SystemClock.elapsedRealtime() + ms, "$label %s", true)
+                }
+            }
+        } else null
         provideContent {
             val page = effectivePage(currentState<Preferences>())
             val link = if (page == 0) "myapp://schedule" else "myapp://notes"
@@ -107,13 +135,19 @@ class MyWidget : GlanceAppWidget() {
                         title,
                         style = TextStyle(color = WG_ACCENT, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     )
-                    if (page == 0) {
+                    if (page == 0 && cdViews == null) {
                         Text(
                             if (isToday) "  сегодня" else "  далее",
                             style = TextStyle(color = WG_TIME, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                         )
                     }
                     Spacer(GlanceModifier.defaultWeight())
+                    if (page == 0 && cdViews != null) {
+                        AndroidRemoteViews(
+                            remoteViews = cdViews,
+                            modifier = GlanceModifier.padding(end = 8.dp)
+                        )
+                    }
                     Box(
                         modifier = GlanceModifier
                             .background(WG_PILL)

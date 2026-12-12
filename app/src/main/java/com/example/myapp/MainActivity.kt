@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -54,17 +55,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val BG = Color(0xFF121214)
-private val CARD = Color(0xFF1C1C1E)
-private val NOTE_CARD = Color(0xFF222226)
-private val CURRENT = Color(0xFF3B3360)
-private val ACCENT = Color(0xFFB39DFF)
-private val PAST_TEXT = Color(0xFF7A7A80)
-private val PAST_TIME = Color(0xFF5F5F64)
-private val TIME_TEXT = Color(0xFFB0B0B8)
+private val BG = Color(0xFF0F141B)
+private val CARD = Color(0xFF1A222D)
+private val NOTE_CARD = Color(0xFF1F2937)
+private val CURRENT = Color(0xFF264A73)
+private val ACCENT = Color(0xFF8CC8FF)
+private val PAST_TEXT = Color(0xFF66758A)
+private val PAST_TIME = Color(0xFF4F5C6E)
+private val TIME_TEXT = Color(0xFF9FB3CC)
 
 private val DarkScheme = darkColorScheme(
-    primary = ACCENT, onPrimary = Color(0xFF1C1C1E),
+    primary = ACCENT, onPrimary = Color(0xFF0F141B),
     primaryContainer = CURRENT, onPrimaryContainer = Color.White,
     secondaryContainer = CURRENT, onSecondaryContainer = Color.White,
     background = BG, onBackground = Color.White,
@@ -105,7 +106,7 @@ fun App(host: String?) {
                 Tab(
                     selected = pager.currentPage == i,
                     onClick = { scope.launch { pager.animateScrollToPage(i) } },
-                    text = { Text(t, fontSize = 15.sp) }
+                    text = { Text(t, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 )
             }
         }
@@ -123,7 +124,12 @@ fun DayChips(day: Int, onPick: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         DAYS.forEachIndexed { i, d ->
-            FilterChip(selected = day == i, onClick = { onPick(i) }, label = { Text(d, fontSize = 15.sp) })
+            FilterChip(
+                selected = day == i,
+                onClick = { onPick(i) },
+                shape = RoundedCornerShape(14.dp),
+                label = { Text(d, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+            )
         }
     }
 }
@@ -140,7 +146,12 @@ fun ScheduleScreen(tick: Int) {
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CLASSES.forEach { c ->
-                FilterChip(selected = cls == c, onClick = { cls = c }, label = { Text(c, fontSize = 16.sp) })
+                FilterChip(
+                    selected = cls == c,
+                    onClick = { cls = c },
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(c, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                )
             }
         }
         DayChips(day) { pick = it to today }
@@ -157,27 +168,31 @@ fun ScheduleScreen(tick: Int) {
 fun LessonCard(l: Lesson, day: Int) {
     val st = status(day, l.n)
     val textColor = if (st < 0) PAST_TEXT else Color.White
+    val numColor = when { st < 0 -> PAST_TEXT; st == 0 -> Color.White; else -> ACCENT }
     val timeColor = when { st < 0 -> PAST_TIME; st == 0 -> ACCENT; else -> TIME_TEXT }
     Card(
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = if (st == 0) CURRENT else CARD),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${l.n}", color = textColor, fontSize = 22.sp,
-                fontWeight = FontWeight.Bold, modifier = Modifier.width(32.dp)
+                "${l.n}", color = numColor, fontSize = 22.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.width(34.dp)
             )
             Column(Modifier.weight(1f)) {
                 Text(
                     l.subject, color = textColor, fontSize = 17.sp,
-                    fontWeight = if (st == 0) FontWeight.Bold else FontWeight.Normal
+                    fontWeight = if (st == 0) FontWeight.Bold else FontWeight.Medium
                 )
                 Text(
                     BELLS[l.n - 1].replace("-", "–") + (if (st == 0) " · идёт сейчас" else ""),
-                    color = timeColor, fontSize = 13.sp
+                    color = timeColor, fontSize = 13.sp, fontWeight = FontWeight.Medium
                 )
             }
-            if (l.room.isNotEmpty()) Text(l.room, color = textColor, fontSize = 17.sp)
+            if (l.room.isNotEmpty()) {
+                Text(l.room, color = textColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }
@@ -199,6 +214,7 @@ fun NotesScreen() {
             value = draft,
             onValueChange = { draft = it },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
             label = { Text("Новая заметка") },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = CARD, unfocusedContainerColor = CARD
@@ -209,20 +225,22 @@ fun NotesScreen() {
                 val t = draft.trim()
                 if (t.isNotEmpty()) { notes.add(0, t); draft = ""; persist() }
             },
-            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
-        ) { Text("Добавить") }
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
+        ) { Text("Добавить", fontWeight = FontWeight.SemiBold) }
         LazyColumn {
             itemsIndexed(notes) { i, t ->
                 Card(
+                    shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = NOTE_CARD),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
                 ) {
-                    Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            t, color = Color.White, fontSize = 18.sp,
+                            t, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f)
                                 .clickable { editIndex = i; editText = t }
-                                .padding(vertical = 12.dp)
+                                .padding(vertical = 14.dp)
                         )
                         TextButton(onClick = { notes.removeAt(i); persist() }) { Text("✕", color = PAST_TEXT) }
                     }
@@ -234,10 +252,12 @@ fun NotesScreen() {
         AlertDialog(
             onDismissRequest = { editIndex = -1 },
             containerColor = CARD,
-            title = { Text("Изменить заметку", color = Color.White) },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Изменить заметку", color = Color.White, fontWeight = FontWeight.SemiBold) },
             text = {
                 OutlinedTextField(
                     value = editText, onValueChange = { editText = it },
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },

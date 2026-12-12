@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -94,26 +96,21 @@ class MainActivity : ComponentActivity() {
 fun App(host: String?) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(30_000L); tick++ } }
-    val weekend = tick >= 0 && todayIdx() >= 5
-    if (weekend) {
-        NotesScreen()
-    } else {
-        val start = when (host) { "notes" -> 1; "schedule" -> 0; else -> autoPage() }
-        val pager = rememberPagerState(initialPage = start) { 2 }
-        val scope = rememberCoroutineScope()
-        Column(Modifier.fillMaxSize()) {
-            TabRow(selectedTabIndex = pager.currentPage, containerColor = CARD, contentColor = ACCENT) {
-                listOf("Расписание", "Заметки").forEachIndexed { i, t ->
-                    Tab(
-                        selected = pager.currentPage == i,
-                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
-                        text = { Text(t, fontSize = 15.sp) }
-                    )
-                }
+    val start = when (host) { "notes" -> 1; "schedule" -> 0; else -> autoPage() }
+    val pager = rememberPagerState(initialPage = start) { 2 }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = pager.currentPage, containerColor = CARD, contentColor = ACCENT) {
+            listOf("Расписание", "Заметки").forEachIndexed { i, t ->
+                Tab(
+                    selected = pager.currentPage == i,
+                    onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                    text = { Text(t, fontSize = 15.sp) }
+                )
             }
-            HorizontalPager(pager, Modifier.weight(1f)) { p ->
-                if (p == 0) ScheduleScreen(tick) else NotesScreen()
-            }
+        }
+        HorizontalPager(pager, Modifier.weight(1f)) { p ->
+            if (p == 0) ScheduleScreen(tick) else NotesScreen()
         }
     }
 }
@@ -188,12 +185,14 @@ fun LessonCard(l: Lesson, day: Int) {
 @Composable
 fun NotesScreen() {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val notes = remember { mutableStateListOf<String>().also { it.addAll(Notes.load(ctx)) } }
     var draft by remember { mutableStateOf("") }
+    var editIndex by remember { mutableIntStateOf(-1) }
+    var editText by remember { mutableStateOf("") }
     fun persist() {
         Notes.save(ctx, notes.toList())
-        scope.launch { MyWidget().updateAll(ctx.applicationContext) }
+        val app = ctx.applicationContext
+        CoroutineScope(Dispatchers.Default).launch { MyWidget().updateAll(app) }
     }
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         OutlinedTextField(
@@ -221,12 +220,35 @@ fun NotesScreen() {
                     Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             t, color = Color.White, fontSize = 18.sp,
-                            modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+                            modifier = Modifier.weight(1f)
+                                .clickable { editIndex = i; editText = t }
+                                .padding(vertical = 12.dp)
                         )
                         TextButton(onClick = { notes.removeAt(i); persist() }) { Text("✕", color = PAST_TEXT) }
                     }
                 }
             }
         }
+    }
+    if (editIndex >= 0) {
+        AlertDialog(
+            onDismissRequest = { editIndex = -1 },
+            containerColor = CARD,
+            title = { Text("Изменить заметку", color = Color.White) },
+            text = {
+                OutlinedTextField(
+                    value = editText, onValueChange = { editText = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val t = editText.trim()
+                    if (t.isNotEmpty() && editIndex in notes.indices) { notes[editIndex] = t; persist() }
+                    editIndex = -1
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { editIndex = -1 }) { Text("Отмена") } }
+        )
     }
 }

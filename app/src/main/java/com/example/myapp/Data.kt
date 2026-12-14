@@ -3,6 +3,7 @@ package com.example.myapp
 import java.util.Calendar
 
 val DAYS = listOf("Пн", "Вт", "Ср", "Чт", "Пт")
+val DAY_NAMES = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
 val CLASSES = listOf("9В", "9А", "9Б")
 val BELLS = listOf("8:20-9:00", "9:15-9:55", "10:15-10:55", "11:05-11:45",
     "12:05-12:45", "13:00-13:40", "13:50-14:30", "14:40-15:20")
@@ -10,7 +11,7 @@ val BELLS = listOf("8:20-9:00", "9:15-9:55", "10:15-10:55", "11:05-11:45",
 data class Lesson(val n: Int, val subject: String, val room: String)
 
 private val RAW = """
-9В|Пн|В/Д Разговоры о важном@;Геометрия@;Алгебра@223;География@323;Физика@331;Биология@334;Иностранный язык@320;В/Д Культура речи@323
+9В|Пн|В/Д Разговоры о важном / Математика@;Геометрия@;Алгебра@223;География@323;Физика@331;Биология@334;Иностранный язык@320;В/Д Культура речи@323
 9В|Вт|Иностранный язык@320;История@225;Русский язык@220;Литература@220;Физическая культура@БЗ;Информатика@227/230;Алгебра@223;В/Д Обществознание@
 9В|Ср|Русский язык@220;Геометрия@223;Литература@220;География@323;Химия@329;Обществознание@322;Физика@331;В/Д Практическая география@323
 9В|Чт|Физика@331;Алгебра@223;Иностранный язык@320;История@225;Физическая культура@БЗ;Литература@220;В/Д Россия - мои горизонты@220
@@ -27,35 +28,73 @@ private val RAW = """
 9Б|Пт|Алгебра@222;Русский язык@219;Физика@331;Иностранный язык@320;История@225;Химия@329;Физическая культура@БЗ;В/Д Физическая культура@
 """
 
-private val TABLE: Map<String, List<Lesson>> by lazy {
+private val TABLE: Map<Pair<String, Int>, List<Lesson>> by lazy {
     RAW.lines().filter { it.isNotBlank() }.associate { line ->
         val p = line.trim().split("|")
         val ls = p[2].split(";").mapIndexed { i, s ->
             val q = s.split("@")
             Lesson(i + 1, q[0], q.getOrElse(1) { "" })
         }
-        "${p[0]}|${DAYS.indexOf(p[1])}" to ls
+        (p[0] to DAYS.indexOf(p[1])) to ls
     }
 }
 
-fun lessonsOf(cls: String, day: Int): List<Lesson> = TABLE["$cls|$day"] ?: emptyList()
+fun lessonsOf(cls: String, day: Int): List<Lesson> = TABLE[cls to day] ?: emptyList()
 
 private fun mins(t: String): Int { val a = t.split(":"); return a[0].toInt() * 60 + a[1].toInt() }
 fun startMin(n: Int) = mins(BELLS[n - 1].substringBefore("-"))
 fun endMin(n: Int) = mins(BELLS[n - 1].substringAfter("-"))
+fun startSec(n: Int) = startMin(n) * 60
+fun endSec(n: Int) = endMin(n) * 60
+
 fun todayIdx(): Int = (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7
 fun nowMin(): Int { val c = Calendar.getInstance(); return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE) }
 
-// -1 прошёл, 0 идёт сейчас, 1 будет
-fun status(day: Int, n: Int): Int {
-    val t = todayIdx()
-    if (t >= 5 || day > t) return 1
-    if (day < t) return -1
-    val m = nowMin()
-    return when { m >= endMin(n) -> -1; m >= startMin(n) -> 0; else -> 1 }
+fun dateKey(): String {
+    val c = Calendar.getInstance()
+    return "${c.get(Calendar.YEAR)}-${c.get(Calendar.DAY_OF_YEAR)}"
 }
 
-// какой день показывать в виджете: сегодня, а после последнего урока следующий учебный
+// снимок времени: день недели (0 = Пн) и секунды с начала суток
+class Now(val day: Int, val sec: Int)
+
+fun nowSnap(): Now {
+    val c = Calendar.getInstance()
+    return Now(
+        (c.get(Calendar.DAY_OF_WEEK) + 5) % 7,
+        c.get(Calendar.HOUR_OF_DAY) * 3600 + c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)
+    )
+}
+
+// -1 прошёл, 0 идёт сейчас, 1 будет
+fun statusAt(now: Now, day: Int, n: Int): Int {
+    if (now.day >= 5 || day > now.day) return 1
+    if (day < now.day) return -1
+    return when {
+        now.sec >= endSec(n) -> -1
+        now.sec >= startSec(n) -> 0
+        else -> 1
+    }
+}
+
+fun status(day: Int, n: Int): Int = statusAt(nowSnap(), day, n)
+
+// текст про текущий урок или перемену (только для сегодняшнего дня)
+fun liveText(now: Now, cls: String, day: Int): String? {
+    if (now.day >= 5 || day != now.day) return null
+    for ((i, l) in lessonsOf(cls, day).withIndex()) {
+        val s = startSec(l.n)
+        val e = endSec(l.n)
+        if (now.sec < s) {
+            return if (i == 0) null
+            else "Перемена · до ${l.n}-го урока ещё ${(s - now.sec + 59) / 60} мин"
+        }
+        if (now.sec < e) return "Идёт ${l.n}-й урок · ещё ${(e - now.sec + 59) / 60} мин"
+    }
+    return null
+}
+
+// какой день показывать в виджете по умолчанию: сегодня, а после уроков следующий учебный
 fun widgetDay(): Int {
     val t = todayIdx()
     if (t >= 5) return 0
@@ -71,10 +110,7 @@ fun autoPage(): Int {
     return if (nowMin() >= endMin(last)) 1 else 0
 }
 
-fun phaseKey(): String {
-    val c = Calendar.getInstance()
-    return "${c.get(Calendar.YEAR)}-${c.get(Calendar.DAY_OF_YEAR)}-${autoPage()}"
-}
+fun phaseKey(): String = "${dateKey()}-${autoPage()}"
 
 // время следующего обновления виджета: ближайший звонок или полночь
 fun nextBoundaryMillis(): Long {
@@ -104,6 +140,7 @@ fun short(s: String): String = when (s) {
     "Литература" -> "Литер."
     "В/Д Россия - мои горизонты" -> "В/Д Горизонты"
     "В/Д Разговоры о важном" -> "В/Д Разговоры"
+    "В/Д Разговоры о важном / Математика" -> "Разговоры + Матем."
     "В/Д Практическая география" -> "В/Д Практ. геогр."
     else -> s
 }

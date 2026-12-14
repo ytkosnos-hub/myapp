@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.updateAll
@@ -60,8 +61,8 @@ private val CARD = Color(0xFF1A222D)
 private val NOTE_CARD = Color(0xFF1F2937)
 private val CURRENT = Color(0xFF264A73)
 private val ACCENT = Color(0xFF8CC8FF)
-private val PAST_TEXT = Color(0xFF66758A)
-private val PAST_TIME = Color(0xFF4F5C6E)
+private val PAST_TEXT = Color(0xFF7D7D82)
+private val PAST_TIME = Color(0xFF5E5E63)
 private val TIME_TEXT = Color(0xFF9FB3CC)
 
 private val DarkScheme = darkColorScheme(
@@ -95,8 +96,6 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun App(host: String?) {
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000L); tick++ } }
     val start = when (host) { "notes" -> 1; "schedule" -> 0; else -> autoPage() }
     val pager = rememberPagerState(initialPage = start) { 2 }
     val scope = rememberCoroutineScope()
@@ -111,7 +110,7 @@ fun App(host: String?) {
             }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { p ->
-            if (p == 0) ScheduleScreen(tick) else NotesScreen()
+            if (p == 0) ScheduleScreen() else NotesScreen()
         }
     }
 }
@@ -134,15 +133,31 @@ fun DayChips(day: Int, onPick: (Int) -> Unit) {
     }
 }
 
+// у других классов этот предмет: номер урока и время; ✓ прошёл, ▶ идёт сейчас
+private fun compareLine(cls: String, day: Int, subject: String, now: Now): String =
+    CLASSES.filter { it != cls }.joinToString("    ") { c ->
+        val ls = lessonsOf(c, day).filter { it.subject == subject }
+        if (ls.isEmpty()) "$c: —"
+        else "$c: " + ls.joinToString(", ") {
+            "${it.n} ур. ${BELLS[it.n - 1].substringBefore("-")}" +
+                when (statusAt(now, day, it.n)) { -1 -> " ✓"; 0 -> " ▶"; else -> "" }
+        }
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleScreen(tick: Int) {
+fun ScheduleScreen() {
     var cls by remember { mutableStateOf("9В") }
+    var compare by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    val today = if (tick >= 0 && todayIdx() < 5) todayIdx() else 0
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(10_000L); tick++ } }
+    val now = remember(tick) { nowSnap() }
+    val today = if (now.day < 5) now.day else 0
     val picked = pick
     val day = if (picked != null && picked.second == today) picked.first else today
     val lessons = lessonsOf(cls, day)
+    val live = liveText(now, cls, day)
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CLASSES.forEach { c ->
@@ -153,23 +168,63 @@ fun ScheduleScreen(tick: Int) {
                     label = { Text(c, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 )
             }
+            FilterChip(
+                selected = compare,
+                onClick = { compare = !compare },
+                shape = RoundedCornerShape(14.dp),
+                label = { Text("⇄ Сравнить", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = { pick = ((day + 4) % 5) to today }) {
+                Text("‹", fontSize = 28.sp, color = ACCENT)
+            }
+            Text(
+                DAY_NAMES[day] + (if (day == now.day) " · сегодня" else ""),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            TextButton(onClick = { pick = ((day + 1) % 5) to today }) {
+                Text("›", fontSize = 28.sp, color = ACCENT)
+            }
         }
         DayChips(day) { pick = it to today }
+        if (live != null) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = CURRENT),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    live, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+        }
         if (lessons.isEmpty()) {
             Text("Уроков нет", color = PAST_TEXT, fontSize = 18.sp, modifier = Modifier.padding(16.dp))
         }
         LazyColumn(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-            items(lessons) { l -> LessonCard(l, day) }
+            items(lessons) { l ->
+                LessonCard(l, day, now, if (compare) compareLine(cls, day, l.subject, now) else null)
+            }
         }
     }
 }
 
 @Composable
-fun LessonCard(l: Lesson, day: Int) {
-    val st = status(day, l.n)
+fun LessonCard(l: Lesson, day: Int, now: Now, compare: String?) {
+    val st = statusAt(now, day, l.n)
     val textColor = if (st < 0) PAST_TEXT else Color.White
     val numColor = when { st < 0 -> PAST_TEXT; st == 0 -> Color.White; else -> ACCENT }
     val timeColor = when { st < 0 -> PAST_TIME; st == 0 -> ACCENT; else -> TIME_TEXT }
+    val subjW = when { st < 0 -> FontWeight.Normal; st == 0 -> FontWeight.Bold; else -> FontWeight.SemiBold }
+    val left = if (st == 0) " · ещё ${(endSec(l.n) - now.sec + 59) / 60} мин" else ""
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = if (st == 0) CURRENT else CARD),
@@ -178,20 +233,24 @@ fun LessonCard(l: Lesson, day: Int) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${l.n}", color = numColor, fontSize = 22.sp,
-                fontWeight = FontWeight.Bold, modifier = Modifier.width(34.dp)
+                fontWeight = if (st < 0) FontWeight.Normal else FontWeight.Bold,
+                modifier = Modifier.width(34.dp)
             )
             Column(Modifier.weight(1f)) {
+                Text(l.subject, color = textColor, fontSize = 17.sp, fontWeight = subjW)
                 Text(
-                    l.subject, color = textColor, fontSize = 17.sp,
-                    fontWeight = if (st == 0) FontWeight.Bold else FontWeight.Medium
-                )
-                Text(
-                    BELLS[l.n - 1].replace("-", "–") + (if (st == 0) " · идёт сейчас" else ""),
+                    BELLS[l.n - 1].replace("-", "–") + left,
                     color = timeColor, fontSize = 13.sp, fontWeight = FontWeight.Medium
                 )
+                if (compare != null) {
+                    Text(
+                        compare, color = if (st < 0) PAST_TIME else TIME_TEXT,
+                        fontSize = 13.sp, fontWeight = FontWeight.Medium
+                    )
+                }
             }
             if (l.room.isNotEmpty()) {
-                Text(l.room, color = textColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(l.room, color = textColor, fontSize = 17.sp, fontWeight = subjW)
             }
         }
     }
